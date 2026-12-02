@@ -278,7 +278,14 @@ public final class ListParsing implements ParsingTool {
                     ParserUtil.markTokenAndAdvance(builder, HEREDOC_END_IGNORING_TABS_ELEMENT);
                     builder.getParsingState().popHeredocMarker();
                 } else {
-                    if (builder.getParsingState().expectsHeredocMarker()) {
+                    if (builder.getTokenType() == BACKQUOTE && builder.getBackquoteData().isInBackquote()) {
+                        // bash terminates unfinished heredocs at the closing backtick of a backtick command,
+                        // e.g. "x=`cat <<EOF\n...\n EOF`", the lexer doesn't emit an end marker in this case.
+                        // The backtick command has its own heredoc scope, outer heredocs are not affected.
+                        while (builder.getParsingState().expectsHeredocMarker()) {
+                            builder.getParsingState().popHeredocMarker();
+                        }
+                    } else if (builder.getParsingState().expectsHeredocMarker()) {
                         builder.error("Unexpected token");
                     }
 

@@ -206,6 +206,24 @@ Filedescriptor = "&" {IntegerLiteral} | "&-"
       ("$"? "'" [^\']+ "'")+
     | ("$"? \" [^\"]+ \")+
     | [^ \t\n\r\f;&|]+ {
+        //inside of a backtick command the first unescaped backtick closes the command, e.g. "x=`cat <<EOF`"
+        if (isInState(S_BACKQUOTE)) {
+            for (int i = 1; i < yylength(); i++) {
+                if (yycharat(i) != '`') {
+                    continue;
+                }
+
+                int backslashes = 0;
+                for (int pos = i - 1; pos >= 0 && yycharat(pos) == '\\'; pos--) {
+                    backslashes++;
+                }
+                if (backslashes % 2 == 0) {
+                    yypushback(yylength() - i);
+                    break;
+                }
+            }
+        }
+
         heredocState().pushMarker(zzCurrentPos, yytext(), yystate() == X_HEREDOC_MARKER_IGNORE_TABS);
         backToPreviousState();
         goToState(S_HEREDOC_EXPECTED);
@@ -245,31 +263,61 @@ Filedescriptor = "&" {IntegerLiteral} | "&-"
     }
 
     [^$\n\r\\]+  {
-            //support end marker followed by a backtick if nested in a backtick command
-            CharSequence markerText = yytext();
-            boolean dropLastChar = false;
-            if (isInState(S_BACKQUOTE) && yylength() >= 2 && yycharat(yylength()-1) == '`') {
-                markerText = markerText.subSequence(0, yylength()-1);
-                dropLastChar = true;
+            //inside of a backtick command an unescaped backtick closes the command,
+            //e.g. "x=`cat <<EOF\n...\nEOF`" or "x=`cat <<EOF\n...\n EOF`"
+            int backtickOffset = -1;
+            if (isInState(S_BACKQUOTE)) {
+                for (int i = 0; i < yylength(); i++) {
+                    if (yycharat(i) != '`') {
+                        continue;
+                    }
+
+                    if (i == 0) {
+                        //backslashes are lexed as separate tokens, an odd number of them escapes the backtick
+                        int backslashes = 0;
+                        for (int pos = getTokenStart() - 1; pos >= 0 && getBuffer().charAt(pos) == '\\'; pos--) {
+                            backslashes++;
+                        }
+                        if (backslashes % 2 == 1) {
+                            continue;
+                        }
+                    }
+
+                    backtickOffset = i;
+                    break;
+                }
             }
 
-            if (heredocState().isNextMarker(markerText)) {
-                boolean ignoreTabs = heredocState().isIgnoringTabs();
-
-                heredocState().popMarker(markerText);
-                popStates(X_HEREDOC);
-                if (heredocState().isEmpty() && yystate() == S_HEREDOC_EXPECTED) {
+            if (backtickOffset == 0) {
+                //bash terminates the unfinished heredocs of the backtick command at its end (with a warning),
+                //heredocs opened before the backtick command are in an outer scope and remain expected.
+                //The backtick itself is lexed in the backquote state, it closes the backtick command.
+                heredocState().clear();
+                while (yystate() != S_BACKQUOTE) {
                     backToPreviousState();
                 }
-
-                if (dropLastChar) {
-                    yypushback(1);
+                yypushback(yylength());
+            } else {
+                if (backtickOffset > 0) {
+                    //the content up to the backtick, it may be the end marker
+                    yypushback(yylength() - backtickOffset);
                 }
 
-                return ignoreTabs ? HEREDOC_MARKER_IGNORING_TABS_END : HEREDOC_MARKER_END;
-            }
+                CharSequence markerText = yytext();
+                if (heredocState().isNextMarker(markerText)) {
+                    boolean ignoreTabs = heredocState().isIgnoringTabs();
 
-            return HEREDOC_LINE;
+                    heredocState().popMarker(markerText);
+                    popStates(X_HEREDOC);
+                    if (heredocState().isEmpty() && yystate() == S_HEREDOC_EXPECTED) {
+                        backToPreviousState();
+                    }
+
+                    return ignoreTabs ? HEREDOC_MARKER_IGNORING_TABS_END : HEREDOC_MARKER_END;
+                }
+
+                return HEREDOC_LINE;
+            }
     }
 
     "$"  {
@@ -818,7 +866,19 @@ goToState(X_STRINGMODE); return STRING_BEGIN; }
                                      }
 
         /* Backquote expression */
-        `                             { if (yystate() == S_BACKQUOTE) backToPreviousState(); else goToState(S_BACKQUOTE); return BACKQUOTE; }
+        `                             { if (yystate() == S_BACKQUOTE) {
+                                            backToPreviousState();
+                                        } else if (isHeredocExpectedInBackquote()) {
+                                            //closing backtick of a backtick command with unfinished heredocs, e.g. "x=`cat <<EOF`"
+                                            heredocState().clear();
+                                            while (yystate() != S_BACKQUOTE) {
+                                                backToPreviousState();
+                                            }
+                                            backToPreviousState();
+                                        } else {
+                                            goToState(S_BACKQUOTE);
+                                        }
+                                        return BACKQUOTE; }
     }
 
 
@@ -892,7 +952,19 @@ goToState(X_STRINGMODE); return STRING_BEGIN; }
                                      }
 
         /* Backquote expression */
-        `                             { if (yystate() == S_BACKQUOTE) backToPreviousState(); else goToState(S_BACKQUOTE); return BACKQUOTE; }
+        `                             { if (yystate() == S_BACKQUOTE) {
+                                            backToPreviousState();
+                                        } else if (isHeredocExpectedInBackquote()) {
+                                            //closing backtick of a backtick command with unfinished heredocs, e.g. "x=`cat <<EOF`"
+                                            heredocState().clear();
+                                            while (yystate() != S_BACKQUOTE) {
+                                                backToPreviousState();
+                                            }
+                                            backToPreviousState();
+                                        } else {
+                                            goToState(S_BACKQUOTE);
+                                        }
+                                        return BACKQUOTE; }
     }
 
 

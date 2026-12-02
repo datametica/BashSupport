@@ -114,6 +114,10 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
     public void goToState(int newState) {
         lastStates.push(yystate());
         yybegin(newState);
+
+        if (newState == S_BACKQUOTE) {
+            heredocState.enterScope();
+        }
     }
 
     /**
@@ -121,6 +125,10 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
      * is no previous state then YYINITIAL, the initial state, is chosen.
      */
     public void backToPreviousState() {
+        if (yystate() == S_BACKQUOTE) {
+            heredocState.leaveScope();
+        }
+
         // pop() will throw an exception if empty
         yybegin(lastStates.pop());
     }
@@ -145,6 +153,23 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
     @Override
     public boolean isInState(int state) {
         return (state == 0 && lastStates.empty()) || lastStates.contains(state);
+    }
+
+    @Override
+    public boolean isHeredocExpectedInBackquote() {
+        if (yystate() != S_HEREDOC_EXPECTED) {
+            return false;
+        }
+
+        // several heredoc markers on the same line push several S_HEREDOC_EXPECTED states
+        for (int i = lastStates.size() - 1; i >= 0; i--) {
+            int state = lastStates.get(i);
+            if (state != S_HEREDOC_EXPECTED) {
+                return state == S_BACKQUOTE;
+            }
+        }
+
+        return false;
     }
 
     @Override

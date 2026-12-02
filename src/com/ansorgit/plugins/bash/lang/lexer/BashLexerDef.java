@@ -38,6 +38,12 @@ public interface BashLexerDef extends BashTokenTypes, FlexLexer {
 
     boolean isInState(int state);
 
+    /**
+     * @return true if the lexer expects heredoc content which was started directly inside of a backtick command,
+     * e.g. after "x=`cat <<EOF". A backtick in this state closes the backtick command.
+     */
+    boolean isHeredocExpectedInBackquote();
+
     int openParenthesisCount();
 
     void incOpenParenthesisCount();

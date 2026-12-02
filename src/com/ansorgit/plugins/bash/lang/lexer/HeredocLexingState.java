@@ -18,16 +18,48 @@ package com.ansorgit.plugins.bash.lang.lexer;
 import com.ansorgit.plugins.bash.lang.util.HeredocSharedImpl;
 import com.google.common.collect.Lists;
 
+import java.util.ArrayDeque;
 import java.util.LinkedList;
 
 /**
- * Heredoc lexing state used in the lexer
+ * Heredoc lexing state used in the lexer.
+ * <p>
+ * The content of a backtick command is a separate script for bash. Heredocs opened inside of a backtick command
+ * must end before the closing backtick and heredocs which were opened before the backtick command
+ * are read after it. Therefore each backtick command has its own scope of expected heredocs.
+ * All methods, except {@link #enterScope()} and {@link #leaveScope()}, work on the current scope.
  */
 final class HeredocLexingState {
-    private final LinkedList<HeredocMarkerInfo> expectedHeredocs = Lists.newLinkedList();
+    private LinkedList<HeredocMarkerInfo> expectedHeredocs = Lists.newLinkedList();
+    private final ArrayDeque<LinkedList<HeredocMarkerInfo>> outerScopes = new ArrayDeque<>();
 
     public boolean isEmpty() {
         return expectedHeredocs.isEmpty();
+    }
+
+    /**
+     * Starts a new, empty scope of expected heredocs. Called when a backtick command is opened.
+     */
+    void enterScope() {
+        outerScopes.push(expectedHeredocs);
+        expectedHeredocs = Lists.newLinkedList();
+    }
+
+    /**
+     * Drops the current scope, including unterminated heredocs, and restores the outer scope.
+     * Called when a backtick command is closed.
+     */
+    void leaveScope() {
+        if (!outerScopes.isEmpty()) {
+            expectedHeredocs = outerScopes.pop();
+        }
+    }
+
+    /**
+     * Removes all expected heredocs of the current scope.
+     */
+    void clear() {
+        expectedHeredocs.clear();
     }
 
     boolean isNextMarker(CharSequence markerText) {

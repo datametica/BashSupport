@@ -92,4 +92,19 @@ public class IntStack {
     public void clear() {
         size = 0;
     }
+
+    public int size() {
+        return size;
+    }
+
+    /**
+     * @param index The index of the element, 0 is the bottom of the stack and size()-1 the top of the stack
+     * @return The element at the given index
+     */
+    public int get(int index) {
+        if (index < 0 || index >= size) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", size: " + size);
+        }
+        return data[index];
+    }
 }

@@ -44,6 +44,8 @@ public class BacktickParsingFunction implements ParsingFunction {
         builder.advanceLexer(); //after the initial backquote
 
         builder.getBackquoteData().enterBackquote();
+        //heredocs of the backtick command end at the closing backtick, outer heredocs are read after it
+        builder.getParsingState().enterHeredocScope();
         try {
             //parse compound list
             final boolean empty = builder.getTokenType() == BashTokenTypes.BACKQUOTE;
@@ -62,6 +64,7 @@ public class BacktickParsingFunction implements ParsingFunction {
             backquote.done(BashElementTypes.BACKQUOTE_COMMAND);
             return true;
         } finally {
+            builder.getParsingState().leaveHeredocScope();
             builder.getBackquoteData().leaveBackquote();
         }
     }
