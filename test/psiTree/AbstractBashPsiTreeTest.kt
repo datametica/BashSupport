@@ -5,6 +5,7 @@ import com.ansorgit.plugins.bash.lang.psi.impl.BashFileImpl
 import com.ansorgit.plugins.bash.lang.psi.stubs.elements.BashStubFileElementType
 import com.intellij.lang.PsiBuilder
 import com.intellij.lang.impl.PsiBuilderImpl
+import com.intellij.psi.PsiElement
 import com.intellij.psi.SingleRootFileViewProvider
 import com.intellij.psi.impl.DebugUtil
 import com.intellij.psi.impl.source.tree.FileElement
@@ -15,6 +16,12 @@ abstract class AbstractBashPsiTreeTest {
 
     @Throws(IOException::class)
     protected fun assertPsiTree(content: String, expectedPsiTreeContent: String) {
+        val actualPsiTree = DebugUtil.psiToString(parse(content), false)
+
+        Assertions.assertEquals(expectedPsiTreeContent, actualPsiTree)
+    }
+
+    protected fun parse(content: String): PsiElement {
         val singleRootFileViewProvider = SingleRootFileViewProvider(null, false)
         val fileElement = FileElement(BashStubFileElementType(), content)
         val bashImpl = BashFileImpl(singleRootFileViewProvider)
@@ -27,8 +34,6 @@ abstract class AbstractBashPsiTreeTest {
         )
         val ast = BashParserDefinition.createNewParser().parse(BashStubFileElementType(), builder)
 
-        val actualPsiTree = DebugUtil.psiToString(ast.psi, false)
-
-        Assertions.assertEquals(expectedPsiTreeContent, actualPsiTree)
+        return ast.psi
     }
 }

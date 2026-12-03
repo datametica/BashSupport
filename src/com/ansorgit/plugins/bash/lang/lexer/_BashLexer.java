@@ -16,6 +16,7 @@
 package com.ansorgit.plugins.bash.lang.lexer;
 
 import com.ansorgit.plugins.bash.lang.BashVersion;
+import com.ansorgit.plugins.bash.lang.util.HeredocSharedImpl;
 import com.ansorgit.plugins.bash.util.IntStack;
 import com.intellij.psi.tree.IElementType;
 
@@ -114,6 +115,10 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
     public void goToState(int newState) {
         lastStates.push(yystate());
         yybegin(newState);
+
+        if (newState == S_BACKQUOTE) {
+            heredocState.enterScope();
+        }
     }
 
     /**
@@ -121,6 +126,10 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
      * is no previous state then YYINITIAL, the initial state, is chosen.
      */
     public void backToPreviousState() {
+        if (yystate() == S_BACKQUOTE) {
+            heredocState.leaveScope();
+        }
+
         // pop() will throw an exception if empty
         yybegin(lastStates.pop());
     }
@@ -145,6 +154,78 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
     @Override
     public boolean isInState(int state) {
         return (state == 0 && lastStates.empty()) || lastStates.contains(state);
+    }
+
+    @Override
+    public boolean isHeredocExpectedInBackquote() {
+        if (yystate() != S_HEREDOC_EXPECTED) {
+            return false;
+        }
+
+        // several heredoc markers on the same line push several S_HEREDOC_EXPECTED states
+        for (int i = lastStates.size() - 1; i >= 0; i--) {
+            int state = lastStates.get(i);
+            if (state != S_HEREDOC_EXPECTED) {
+                return state == S_BACKQUOTE;
+            }
+        }
+
+        return false;
+    }
+
+    @Override
+    public int heredocMarkerLength(int bashLength, int kshLength, boolean ignoreTabs) {
+        CharSequence buffer = getBuffer();
+        int start = getTokenStart();
+        int length = buffer.length();
+
+        String bashMarker = HeredocSharedImpl.delimiterName(buffer.subSequence(start, start + bashLength).toString(), ignoreTabs);
+        String kshMarker = HeredocSharedImpl.delimiterName(buffer.subSequence(start, start + kshLength).toString(), ignoreTabs);
+        boolean inBackquote = isInState(S_BACKQUOTE);
+
+        // the heredoc content starts on the next line
+        int lineStart = start + bashLength;
+        while (lineStart < length && buffer.charAt(lineStart) != '\n') {
+            lineStart++;
+        }
+
+        while (lineStart < length) {
+            // skip the line feed
+            lineStart++;
+
+            int lineEnd = lineStart;
+            while (lineEnd < length && buffer.charAt(lineEnd) != '\n') {
+                lineEnd++;
+            }
+
+            int contentStart = lineStart;
+            while (ignoreTabs && contentStart < lineEnd && buffer.charAt(contentStart) == '\t') {
+                contentStart++;
+            }
+
+            String line = buffer.subSequence(contentStart, lineEnd).toString();
+
+            // inside of a backtick command the closing backtick ends the heredoc, e.g. "EOF`"
+            int backtick = inBackquote ? line.indexOf('`') : -1;
+            if (backtick >= 0) {
+                line = line.substring(0, backtick);
+            }
+
+            if (line.equals(bashMarker)) {
+                return bashLength;
+            }
+            if (line.equals(kshMarker)) {
+                return kshLength;
+            }
+            if (backtick >= 0) {
+                break;
+            }
+
+            lineStart = lineEnd;
+        }
+
+        // unterminated heredoc, use the bash reading
+        return bashLength;
     }
 
     @Override

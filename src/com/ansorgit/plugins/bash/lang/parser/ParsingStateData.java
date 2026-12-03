@@ -15,6 +15,7 @@
 
 package com.ansorgit.plugins.bash.lang.parser;
 
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -30,6 +31,9 @@ public final class ParsingStateData {
     private int inSimpleCommand = 0;
     private int heredocMarkers = 0;
     private final Set<Integer> heredocMarkersIndexSet = new HashSet<>();
+    //the heredoc state of the outer scopes, a backtick command opens a new scope
+    private final ArrayDeque<Integer> outerHeredocMarkers = new ArrayDeque<>();
+    private final ArrayDeque<Set<Integer>> outerHeredocMarkersIndexSets = new ArrayDeque<>();
 
     public void enterSimpleCommand() {
         inSimpleCommand += 1;
@@ -63,5 +67,31 @@ public final class ParsingStateData {
 
     public Set<Integer> getHeredocMarkersIndexSet() {
         return heredocMarkersIndexSet;
+    }
+
+    /**
+     * Starts a new, empty scope of expected heredocs. The content of a backtick command is a separate script for bash,
+     * heredocs opened before the backtick command are read after it.
+     * Every call must be followed by a call of {@link #leaveHeredocScope()}.
+     */
+    public void enterHeredocScope() {
+        outerHeredocMarkers.push(heredocMarkers);
+        outerHeredocMarkersIndexSets.push(new HashSet<>(heredocMarkersIndexSet));
+
+        heredocMarkers = 0;
+        heredocMarkersIndexSet.clear();
+    }
+
+    /**
+     * Drops the current scope of expected heredocs, including unterminated heredocs, and restores the outer scope.
+     */
+    public void leaveHeredocScope() {
+        if (outerHeredocMarkers.isEmpty()) {
+            return;
+        }
+
+        heredocMarkers = outerHeredocMarkers.pop();
+        heredocMarkersIndexSet.clear();
+        heredocMarkersIndexSet.addAll(outerHeredocMarkersIndexSets.pop());
     }
 }
