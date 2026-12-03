@@ -113,7 +113,7 @@ final class HeredocLexingState {
             String markerTextString = markerText.toString();
 
             this.offset = offset;
-            this.markerName = HeredocSharedImpl.cleanMarker(markerTextString, ignoreLeadingTabs);
+            this.markerName = HeredocSharedImpl.delimiterName(markerTextString, ignoreLeadingTabs);
             this.evaluating = HeredocSharedImpl.isEvaluatingMarker(markerTextString);
             this.ignoreLeadingTabs = ignoreLeadingTabs;
         }

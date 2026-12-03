@@ -44,6 +44,18 @@ public interface BashLexerDef extends BashTokenTypes, FlexLexer {
      */
     boolean isHeredocExpectedInBackquote();
 
+    /**
+     * Bash and ksh read a process substitution directly after a heredoc marker differently.
+     * For "<<EOF<(cmd)" bash uses the marker "EOF<(cmd)", ksh uses the marker "EOF" followed by the process substitution.
+     * The reading is chosen by the first following line which closes one of the two markers.
+     *
+     * @param bashLength The length of the marker in the current token as read by bash
+     * @param kshLength  The length of the marker in the current token as read by ksh
+     * @param ignoreTabs True if leading tabs of the lines are ignored, i.e. for "<<-"
+     * @return kshLength if a line closes the ksh marker before a line closes the bash marker, bashLength otherwise
+     */
+    int heredocMarkerLength(int bashLength, int kshLength, boolean ignoreTabs);
+
     int openParenthesisCount();
 
     void incOpenParenthesisCount();

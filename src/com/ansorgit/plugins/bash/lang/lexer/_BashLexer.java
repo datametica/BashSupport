@@ -16,6 +16,7 @@
 package com.ansorgit.plugins.bash.lang.lexer;
 
 import com.ansorgit.plugins.bash.lang.BashVersion;
+import com.ansorgit.plugins.bash.lang.util.HeredocSharedImpl;
 import com.ansorgit.plugins.bash.util.IntStack;
 import com.intellij.psi.tree.IElementType;
 
@@ -170,6 +171,61 @@ final class _BashLexer extends _BashLexerBase implements BashLexerDef {
         }
 
         return false;
+    }
+
+    @Override
+    public int heredocMarkerLength(int bashLength, int kshLength, boolean ignoreTabs) {
+        CharSequence buffer = getBuffer();
+        int start = getTokenStart();
+        int length = buffer.length();
+
+        String bashMarker = HeredocSharedImpl.delimiterName(buffer.subSequence(start, start + bashLength).toString(), ignoreTabs);
+        String kshMarker = HeredocSharedImpl.delimiterName(buffer.subSequence(start, start + kshLength).toString(), ignoreTabs);
+        boolean inBackquote = isInState(S_BACKQUOTE);
+
+        // the heredoc content starts on the next line
+        int lineStart = start + bashLength;
+        while (lineStart < length && buffer.charAt(lineStart) != '\n') {
+            lineStart++;
+        }
+
+        while (lineStart < length) {
+            // skip the line feed
+            lineStart++;
+
+            int lineEnd = lineStart;
+            while (lineEnd < length && buffer.charAt(lineEnd) != '\n') {
+                lineEnd++;
+            }
+
+            int contentStart = lineStart;
+            while (ignoreTabs && contentStart < lineEnd && buffer.charAt(contentStart) == '\t') {
+                contentStart++;
+            }
+
+            String line = buffer.subSequence(contentStart, lineEnd).toString();
+
+            // inside of a backtick command the closing backtick ends the heredoc, e.g. "EOF`"
+            int backtick = inBackquote ? line.indexOf('`') : -1;
+            if (backtick >= 0) {
+                line = line.substring(0, backtick);
+            }
+
+            if (line.equals(bashMarker)) {
+                return bashLength;
+            }
+            if (line.equals(kshMarker)) {
+                return kshLength;
+            }
+            if (backtick >= 0) {
+                break;
+            }
+
+            lineStart = lineEnd;
+        }
+
+        // unterminated heredoc, use the bash reading
+        return bashLength;
     }
 
     @Override

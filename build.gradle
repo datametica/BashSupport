@@ -62,7 +62,7 @@ test {
     useJUnitPlatform()
 }
 
-version = "1.7.14.148"
+version = "1.7.14.149"
 
 shadowJar {
     zip64 = true

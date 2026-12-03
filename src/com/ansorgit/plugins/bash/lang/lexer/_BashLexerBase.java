@@ -2112,9 +2112,11 @@ public abstract class _BashLexerBase implements BashLexerDef {
           // fall through
           case 274: break;
           case 80:
-          { //inside of a backtick command the first unescaped backtick closes the command, e.g. "x=`cat <<EOF`"
+          { int markerLength = yylength();
+
+            //inside of a backtick command the first unescaped backtick closes the command, e.g. "x=`cat <<EOF`"
             if (isInState(S_BACKQUOTE)) {
-              for (int i = 1; i < yylength(); i++) {
+              for (int i = 1; i < markerLength; i++) {
                 if (yycharat(i) != '`') {
                   continue;
                 }
@@ -2124,10 +2126,59 @@ public abstract class _BashLexerBase implements BashLexerDef {
                   backslashes++;
                 }
                 if (backslashes % 2 == 0) {
-                  yypushback(yylength() - i);
+                  markerLength = i;
                   break;
                 }
               }
+            }
+
+            //the marker is a word, it ends at the first unquoted metacharacter, e.g. "<<EOF>>out" or "<<EOF>out"
+            //"<" and ">" are metacharacters unless they start a process substitution
+            int kshMarkerLength = -1;
+            boolean inSingleQuotes = false;
+            boolean inDoubleQuotes = false;
+            for (int i = 0; i < markerLength; i++) {
+              char c = yycharat(i);
+              if (inSingleQuotes) {
+                inSingleQuotes = c != '\'';
+              } else if (c == '\\') {
+                //skip the escaped character
+                i++;
+              } else if (inDoubleQuotes) {
+                inDoubleQuotes = c != '"';
+              } else if (c == '\'') {
+                inSingleQuotes = true;
+              } else if (c == '"') {
+                inDoubleQuotes = true;
+              } else if ((c == '<' || c == '>') && i + 1 < markerLength && yycharat(i + 1) == '(') {
+                //bash: a process substitution is part of the word, e.g. "<<EOF<(cmd)" is the marker "EOF<(cmd)"
+                //ksh: the process substitution is a separate word, the marker is "EOF"
+                if (i > 0 && kshMarkerLength < 0) {
+                  kshMarkerLength = i;
+                }
+                int depth = 0;
+                int end = i + 1;
+                for (; end < markerLength; end++) {
+                  if (yycharat(end) == '(') {
+                    depth++;
+                  } else if (yycharat(end) == ')' && --depth == 0) {
+                    break;
+                  }
+                }
+                i = end;
+              } else if (i > 0 && (c == '<' || c == '>' || c == '(' || c == ')')) {
+                markerLength = i;
+                break;
+              }
+            }
+
+            //the first following line which closes one of the markers chooses between the bash and the ksh reading
+            if (kshMarkerLength > 0 && kshMarkerLength < markerLength) {
+              markerLength = heredocMarkerLength(markerLength, kshMarkerLength, yystate() == X_HEREDOC_MARKER_IGNORE_TABS);
+            }
+
+            if (markerLength < yylength()) {
+              yypushback(yylength() - markerLength);
             }
 
             heredocState().pushMarker(zzCurrentPos, yytext(), yystate() == X_HEREDOC_MARKER_IGNORE_TABS);

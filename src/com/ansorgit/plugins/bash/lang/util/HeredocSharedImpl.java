@@ -38,6 +38,67 @@ public class HeredocSharedImpl {
         return end <= markerText.length() && start < end ? markerText.substring(start, end) : marker;
     }
 
+    /**
+     * Returns the delimiter of a heredoc start marker, i.e. the text an end marker line has to match.
+     * Bash applies quote removal to the start marker, e.g. E\(F is closed by "E(F" and E"O"F by "EOF".
+     * Markers which are completely quoted, e.g. 'EOF', or which don't contain quotes or backslashes
+     * are handled by {@link #cleanMarker(String, boolean)}.
+     */
+    public static String delimiterName(String startMarker, boolean ignoredLeadingTabs) {
+        String cleaned = cleanMarker(startMarker, ignoredLeadingTabs);
+        if (cleaned.indexOf('\\') < 0 && cleaned.indexOf('"') < 0 && cleaned.indexOf('\'') < 0) {
+            return cleaned;
+        }
+
+        return removeQuotes(trimNewline(startMarker));
+    }
+
+    /**
+     * Bash quote removal: removes unescaped quotes and the backslashes of escaped characters.
+     */
+    private static String removeQuotes(String text) {
+        StringBuilder result = new StringBuilder(text.length());
+        int length = text.length();
+        int i = 0;
+        while (i < length) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < length) {
+                result.append(text.charAt(i + 1));
+                i += 2;
+            } else if (c == '$' && i + 1 < length && (text.charAt(i + 1) == '\'' || text.charAt(i + 1) == '"')) {
+                // $'...' and $"..." are quoted like '...' and "..."
+                i++;
+            } else if (c == '\'') {
+                int end = text.indexOf('\'', i + 1);
+                if (end < 0) {
+                    result.append(text, i + 1, length);
+                    i = length;
+                } else {
+                    result.append(text, i + 1, end);
+                    i = end + 1;
+                }
+            } else if (c == '"') {
+                i++;
+                while (i < length && text.charAt(i) != '"') {
+                    char next = i + 1 < length ? text.charAt(i + 1) : 0;
+                    if (text.charAt(i) == '\\' && (next == '$' || next == '`' || next == '"' || next == '\\')) {
+                        result.append(next);
+                        i += 2;
+                    } else {
+                        result.append(text.charAt(i));
+                        i++;
+                    }
+                }
+                // closing quote
+                i++;
+            } else {
+                result.append(c);
+                i++;
+            }
+        }
+        return result.toString();
+    }
+
     public static int startMarkerTextOffset(String markerText, boolean ignoredLeadingTabs) {
         return getStartEndOffsets(markerText, ignoredLeadingTabs).first;
     }
